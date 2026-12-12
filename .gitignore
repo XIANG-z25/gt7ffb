@@ -1,0 +1,13 @@
+# build output
+/build/
+/dist/
+/gt7ffb.dll
+/gt7ffb.exe
+*.obj
+*.exp
+*.lib
+*.pdb
+
+# local runtime files: your own settings, logs and recorded drives
+/gt7ffb.ini
+/logs/

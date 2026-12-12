@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+# shipped as is for Windows Notepad (CRLF; the manual has a UTF-8 BOM)
+package/** -text
