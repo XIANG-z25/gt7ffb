@@ -38,50 +38,23 @@ To check whether another build is supported without starting it, run `testhost.e
 ## How it works
 
 ```mermaid
-flowchart LR
-    EXE["gt7ffb.exe<br/>injector and status window"]
-    INI[("gt7ffb.ini")]
-    WHEEL["Wheel base driver"]
-    subgraph PROC["Game process (GT7.exe, RyGT-based emulator)"]
-        direction LR
-        GAME["GT7<br/>(emulated PS4 code)"]
-        PAD["libScePad.prx<br/>emulator pad and wheel module"]
-        TABLE["SDL2 dynamic-API jump table<br/>slots 137-141: Haptic New / Update / Run / Stop / Destroy"]
-        SDL["SDL2 haptic<br/>(inside libScePad.prx)"]
-        subgraph DLL["gt7ffb.dll (injected)"]
-            direction TB
-            HOOK["Hooks<br/>capture the game's constant force, about 60 Hz"]
-            OUT["Output thread, 500 Hz, MMCSS priority<br/>layer 1: rebuild + latency compensation<br/>layer 2: telemetry effects"]
-            TEL["Telemetry thread<br/>GT7 UDP 33739 to 33740, Salsa20"]
-            JOY["Wheel angle<br/>WinMM joystick, axis found automatically"]
-            WORK["Worker thread<br/>log, ini reload, recording, learned state"]
-        end
+flowchart TB
+    EXE["gt7ffb.exe<br/>loads the plugin into the game, shows status"]
+    subgraph EMU["Emulator: RyGT or TuberGT7"]
+        GAME["GT7"]
+        PAD["Pad module (libScePad.prx)<br/>sends the force to the wheel through SDL"]
+        DLL["gt7ffb.dll<br/>1. smooth to 500 Hz<br/>2. latency compensation<br/>3. impact limiter<br/>4. slide-chatter suppression<br/>5. road feel from telemetry"]
     end
-    GAME -->|"force"| PAD
-    PAD -->|"SDL_HapticUpdateEffect"| TABLE
-    TABLE -->|"swapped entries"| HOOK
-    HOOK --> OUT
-    TEL --> OUT
-    JOY --> OUT
-    OUT -->|"original SDL_HapticUpdateEffect"| SDL
-    SDL -->|"USB HID"| WHEEL
-    GAME -.->|"telemetry"| TEL
-    OUT -.-> WORK
-    INI --> WORK
-    EXE -->|"CreateRemoteThread + LoadLibrary"| DLL
-    EXE <-->|"shared memory: status and keys"| DLL
+    WHEEL["Steering wheel"]
+    GAME -->|"force: 60 Hz, 40-90 ms late"| PAD
+    PAD -->|"caught by the hook"| DLL
+    DLL -->|"new force: 500 Hz"| WHEEL
+    WHEEL -.->|"wheel angle"| DLL
+    GAME -.->|"telemetry"| DLL
+    EXE -->|"loads"| DLL
 ```
 
-The emulator's pad code still creates and runs its constant-force effect as usual. gt7ffb's hooks note which effect it is and capture each new level the game asks for, without sending it. The output thread then sends its own level 500 times a second with the original `SDL_HapticUpdateEffect`. When you press **B**, the hooks pass the game's updates straight through again.
-
-What happens to the force on every 2 ms tick (the names in the boxes are keys in `gt7ffb.ini`):
-
-```mermaid
-flowchart LR
-    G["Game force<br/>60 Hz steps"] --> I["Interpolate<br/>interp_frames"] --> S["Low-pass<br/>smooth_hz"] --> C["Slide-chatter<br/>suppression<br/>chatter_cap"] --> K["Impact limiter<br/>impact_slew"] --> P1(("+")) --> Q["Force curve<br/>gamma, min_force, gain"] --> P2(("+")) --> X["Soft clip<br/>softclip"] --> W["To the wheel<br/>500 Hz"]
-    A["Wheel angle"] --> L["Latency compensation<br/>latcomp x learned stiffness<br/>x learned lag x wheel speed"] --> P1
-    T["GT7 telemetry"] --> R["Bumps, kerbs,<br/>lock-up and wheelspin<br/>road, kerb, slip"] --> P2
-```
+The emulator still creates its force effect as usual. gt7ffb catches each force the game sends, rebuilds it, and sends its own force to the wheel 500 times a second through the emulator's own SDL. Press **B** and the game's force goes straight through again.
 
 ## Install and use
 

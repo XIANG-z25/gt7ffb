@@ -38,50 +38,23 @@ gt7ffb 不依赖固定偏移。RyGT 的手柄模块 `libScePad.prx` 以 SDL 动�
 ## 工作原理
 
 ```mermaid
-flowchart LR
-    EXE["gt7ffb.exe<br/>注入程序和状态窗口"]
-    INI[("gt7ffb.ini")]
-    WHEEL["方向盘基座驱动"]
-    subgraph PROC["游戏进程（GT7.exe，基于 RyGT 的模拟器）"]
-        direction LR
-        GAME["GT7<br/>（模拟运行的 PS4 代码）"]
-        PAD["libScePad.prx<br/>模拟器的手柄/方向盘模块"]
-        TABLE["SDL2 动态 API 跳转表<br/>第 137-141 项：Haptic New / Update / Run / Stop / Destroy"]
-        SDL["SDL2 力反馈<br/>（在 libScePad.prx 里）"]
-        subgraph DLL["gt7ffb.dll（注入）"]
-            direction TB
-            HOOK["钩子<br/>截获游戏的恒定力，约 60Hz"]
-            OUT["输出线程 500Hz，MMCSS 实时优先级<br/>第一层：重构 + 延迟补偿<br/>第二层：遥测路感"]
-            TEL["遥测线程<br/>GT7 UDP 33739 → 33740，Salsa20 解密"]
-            JOY["方向盘角度<br/>WinMM 摇杆接口，自动识别轴"]
-            WORK["后台线程<br/>日志、重新加载 ini、驾驶记录、保存学到的值"]
-        end
+flowchart TB
+    EXE["gt7ffb.exe<br/>把插件加载进游戏，显示状态"]
+    subgraph EMU["模拟器：RyGT 或 TuberGT7"]
+        GAME["GT7"]
+        PAD["手柄模块 libScePad.prx<br/>通过 SDL 把力发给方向盘"]
+        DLL["gt7ffb.dll<br/>1. 平滑到 500Hz<br/>2. 延迟补偿<br/>3. 撞击限速<br/>4. 打滑抖动抑制<br/>5. 遥测路感"]
     end
-    GAME -->|"力"| PAD
-    PAD -->|"SDL_HapticUpdateEffect"| TABLE
-    TABLE -->|"替换过的表项"| HOOK
-    HOOK --> OUT
-    TEL --> OUT
-    JOY --> OUT
-    OUT -->|"原来的 SDL_HapticUpdateEffect"| SDL
-    SDL -->|"USB HID"| WHEEL
-    GAME -.->|"遥测"| TEL
-    OUT -.-> WORK
-    INI --> WORK
-    EXE -->|"CreateRemoteThread + LoadLibrary"| DLL
-    EXE <-->|"共享内存：状态和按键"| DLL
+    WHEEL["方向盘"]
+    GAME -->|"力：60Hz，晚 40-90ms"| PAD
+    PAD -->|"被钩子截获"| DLL
+    DLL -->|"新的力：500Hz"| WHEEL
+    WHEEL -.->|"方向盘角度"| DLL
+    GAME -.->|"遥测"| DLL
+    EXE -->|"加载"| DLL
 ```
 
-模拟器的手柄代码照常创建、运行它的恒定力效果。gt7ffb 的钩子记下是哪个效果，并截获游戏每次要设的新力度，但不发出去。然后输出线程用原来的 `SDL_HapticUpdateEffect` 每秒 500 次发送自己算的力。按 **B** 切回原版时，钩子把游戏的更新原样放行。
-
-每 2ms 一拍，力经过的处理（框里的名字是 `gt7ffb.ini` 的参数）：
-
-```mermaid
-flowchart LR
-    G["游戏的力<br/>60Hz 台阶"] --> I["插值<br/>interp_frames"] --> S["低通平滑<br/>smooth_hz"] --> C["打滑抖动抑制<br/>chatter_cap"] --> K["撞击限速<br/>impact_slew"] --> P1(("+")) --> Q["力曲线<br/>gamma、min_force、gain"] --> P2(("+")) --> X["软限幅<br/>softclip"] --> W["发给方向盘<br/>500Hz"]
-    A["方向盘角度"] --> L["延迟补偿<br/>latcomp × 学到的刚度<br/>× 学到的延迟 × 方向盘转速"] --> P1
-    T["GT7 遥测"] --> R["颠簸、路肩、<br/>抱死和空转<br/>road、kerb、slip"] --> P2
-```
+模拟器照常创建它的力反馈效果。gt7ffb 截获游戏每次发来的力，重新处理后，通过模拟器自己的 SDL 每秒 500 次发给方向盘。按 **B** 就切回原版，游戏的力原样放行。
 
 ## 安装和使用
 
