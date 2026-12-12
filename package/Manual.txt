@@ -1,4 +1,4 @@
-﻿gt7ffb v1.4 - rebuilt force feedback for GT7 (RyGT and RyGT-based TuberGT7)
+﻿gt7ffb v1.5 - rebuilt force feedback for GT7 (RyGT and RyGT-based TuberGT7)
 =============================================================================
 Chinese version: 使用说明.txt. Project page: https://github.com/XIANG-z25/gt7ffb
 
@@ -135,8 +135,8 @@ it runs, press B at any time to switch to the original for comparison.
   Wheel shakes wildly in slides          chatter_cap down (0.08)
   Slides feel dead                       chatter_cap up (0.25); 0 = original
   Crashes hit too hard                   impact_slew down (10); 0 = original crashes
-  Not smooth, steppy                     interp_frames up (1.5), or smooth_hz down (30)
-  Too dull, not direct                   interp_frames down (0.5), or smooth_hz up (60)
+  Not smooth, steppy                     interp_frames up (1.5), or smooth_hz down (45)
+  Too dull, not direct                   interp_frames down (0.5), or smooth_hz 0 (off)
   Bump kicks too strong / too weak       road (0.06-0.20; negative if the direction is wrong)
   Kerb vibration too strong / too weak   kerb (0.02-0.08)
   Lock-up / wheelspin too strong / weak  slip (0-0.06)
@@ -217,6 +217,22 @@ it runs, press B at any time to switch to the original for comparison.
 
 11. Changes
 -----------
+  v1.5
+    - Clearer road feel: on kerbs, grass, gravel and rough tarmac, and when the tyres slip in normal
+      cornering, the game's own rumble is kept. Before, the slide-chatter suppression also removed it
+      once the wheel was turned more than 30-60 degrees; now it only calms big slides (beyond about
+      125 degrees).
+    - smooth_hz default 45 -> 80, keeping more road detail.
+    - The road vibration follows distance like a surface in Assetto Corsa (one cycle every 0.6 m;
+      vib_max_hz default 50 -> 90) and starts the moment a wheel hits a kerb instead of fading in.
+    - Steadier latency learning: no learning for 3 s after a spin, a big slide, a lock-up or wheelspin,
+      or while the wheel is flicked through centre. One spin recovery could pull the learned delay from
+      50 ms to a few ms, weakening the compensation and making the centre vague.
+    - No more short hitches (up to about 0.2 s) every 5 s while the wheel is being detected
+      automatically: reading the joysticks waited for the background joystick search; it now
+      pauses while the search runs.
+    - Updating from an older version: replace gt7ffb.exe and gt7ffb.dll, and set smooth_hz = 80 and
+      vib_max_hz = 90 in gt7ffb.ini (or use the new gt7ffb.ini).
   v1.4
     - The status window and the log are available in English. They follow the Windows display
       language; set language = en or zh in gt7ffb.ini to choose.

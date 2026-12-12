@@ -110,12 +110,12 @@ The author's Simucube 3 (Simucube Tuner): max torque 12.8 Nm, rotation 720°, de
 | `language` | auto | Language of the status window and the log: `auto` (Windows display language), `en` or `zh`. |
 | `gain` | 1.0 | Overall gain. 1.0 = same as without gt7ffb. |
 | `interp_frames` | 1.0 | Interpolation delay in game frames (~16.7 ms each). Higher is smoother, lower is more direct. 0.5–1.5. |
-| `smooth_hz` | 45 | Low-pass after interpolation, Hz. 0 = off. 30–60. |
+| `smooth_hz` | 80 | Low-pass after interpolation, Hz. 0 = off. Lower is smoother, higher keeps more road detail. 45–100. |
 | `gamma` | 0.85 | Force curve. Below 1 strengthens small forces, so the centre is clearer. 0.75–1.0. |
 | `min_force` | 0 | Minimum force for gear or belt wheels (0.03–0.08). Keep 0 on direct drive. |
 | `softclip` | 0.85 | Forces above this fraction are compressed smoothly instead of clipping hard. |
 | `impact_slew` | 15 | Max rate of change of the game's force (full scale per second). Limits crashes only. 0 = off. |
-| `chatter_cap` | 0.15 | Slide-chatter suppression. Back-and-forth jumps are reduced to about this size. 0 = off. |
+| `chatter_cap` | 0.15 | Slide-chatter suppression. Back-and-forth jumps are reduced to about this size. Kerbs, grass, gravel and rough tarmac keep the game's own rumble up to about 90° of wheel angle. 0 = off. |
 | `chatter_hz` | 8 | Smoothing of the force left during suppression, Hz. 6–10. |
 | `slew` | 0 | Rate limit on the total output, effects included. Normally 0; use `impact_slew` instead. |
 | `out_hz` | 500 | Output rate to the wheel, Hz. |
@@ -135,7 +135,7 @@ The author's Simucube 3 (Simucube Tuner): max torque 12.8 Nm, rotation 720°, de
 | `road` | 0.12 | Bump kick size. Negative if it kicks the wrong way. |
 | `kerb`, `kerb_ref` | 0.05, 0.30 | Kerb and rough-surface vibration size, and the suspension speed (m/s) that counts as full. |
 | `slip`, `slip_start`, `slip_full`, `slip_hz` | 0.04, 0.08, 0.30, 30 | Lock-up and wheelspin vibration: size, start and full slip ratio, frequency. |
-| `vib_min_hz`, `vib_max_hz` | 20, 50 | Road vibration frequency range, following speed. |
+| `vib_min_hz`, `vib_max_hz` | 20, 90 | Road vibration frequency range. Inside it the frequency follows speed: one cycle every 0.6 m, like grass in Assetto Corsa. |
 | `record` | 0 | 1 = write each drive to `logs\rec-*.csv` (100 rows/s, about 50 MB per hour). |
 
 **Quick fixes**
@@ -151,8 +151,8 @@ The author's Simucube 3 (Simucube Tuner): max torque 12.8 Nm, rotation 720°, de
 | Wheel shakes in slides | `chatter_cap` 0.08 |
 | Slides feel dead | `chatter_cap` 0.25 (0 = original) |
 | Crashes hit too hard | `impact_slew` 10 (0 = original) |
-| Steppy | `interp_frames` 1.5 or `smooth_hz` 30 |
-| Too dull | `interp_frames` 0.5 or `smooth_hz` 60 |
+| Steppy | `interp_frames` 1.5 or `smooth_hz` 45 |
+| Too dull | `interp_frames` 0.5 or `smooth_hz` 0 (off) |
 
 Learned values are kept in `logs\latcomp_state.txt`. Delete it after changing wheels and drive 2–3 minutes to learn again.
 
@@ -190,7 +190,7 @@ Test tools, written to `build\`:
 | `testhost.exe [--prx <libScePad.prx>] [--seconds N]` | Offline end-to-end test without the game. It maps the real pad module and puts fake SDL functions into its jump table. Then it loads `..\gt7ffb.dll`, plays the emulator's 60 Hz force and a fake GT7 telemetry server, and checks rate, effects and timing. Don't run it while the game is running: it uses the same telemetry port. |
 | `replay.exe <rec.csv>` | Replays a recorded drive through latency compensation and the impact limiter with several settings. |
 
-`tools\make-release.ps1 -Version 1.4` builds and packs the release zip with the files from `package\`, the source and `SHA256SUMS.txt`.
+`tools\make-release.ps1 -Version 1.5` builds and packs the release zip with the files from `package\`, the source and `SHA256SUMS.txt`.
 
 ## Project layout
 

@@ -16,7 +16,7 @@ static void Check(bool ok, const char* what) {
     if (!ok) fails++;
 }
 
-// Game force at 50 updates/s through the same 45 Hz smoothing as the DLL, then the chatter filter
+// Game force at 50 updates/s through the same 80 Hz smoothing as the DLL, then the chatter filter
 // (cap 0.15, 8 Hz). Returns peak-to-peak and mean of the last 0.5 s, and the largest gap between the
 // filtered and the unfiltered force.
 struct ChatRun { double ppIn, ppOut, meanIn, meanOut, maxDiff; };
@@ -29,7 +29,7 @@ static ChatRun RunChatter(double (*game)(int)) {
     for (int i = 0; i < 1500; i++) {  // 3 s
         double t = i * dt;
         if (i % 10 == 0) { held = game(i / 10); f.update(held, t); }
-        double x = smooth.step(held, 45.0, dt);
+        double x = smooth.step(held, 80.0, dt);
         double y = f.step(x, t, 0.15, 8.0, 1.0, dt);
         maxDiff = std::max(maxDiff, fabs(y - x));
         if (t >= 2.5) {
@@ -83,6 +83,19 @@ int main() {
     Check(fabs(a.meanOut - a.meanIn) < 0.02, "slide force average kept");
     Check(b.maxDiff < 0.05, "turn-in ramp and a sudden step stay almost untouched");
     Check(n.maxDiff < 0.005, "normal driving untouched");
+    // which parts of the game's rumble the chatter filter leaves alone (kerb_ref 0.30, angles in rad)
+    Check(ChatterWeight(0.12, 0.30, 1.15) < 0.01, "kerb at 66 deg keeps the game's rumble");
+    Check(ChatterWeight(0.056, 0.30, 0.30) < 0.35, "grass / rough tarmac near centre mostly kept");
+    Check(ChatterWeight(0.03, 0.30, 0.30) > 0.99, "smoothest rough surfaces: filter may act");
+    Check(ChatterWeight(0.09, 0.30, -1.0) < 0.01, "rough surface, wheel angle unknown: kept");
+    Check(ChatterWeight(0.013, 0.30, 0.50) > 0.99, "smooth road: filter may act");
+    Check(ChatterWeight(0.013, 0.30, 2.40) > 0.99, "big slide (140 deg, calm suspension): filtered");
+    Check(ChatterWeight(0.15, 0.30, 2.40) > 0.99, "big slide over a kerb: still filtered");
+    LearnGate lg;
+    bool g0 = lg.ok(10.0, false, 0.5), g1 = lg.ok(10.5, true, 0.5), g2 = lg.ok(13.4, false, 0.5),
+         g3 = lg.ok(13.6, false, 0.5), g4 = lg.ok(14.0, false, 3.5);
+    Check(g0 && !g1 && !g2 && g3, "latency learning pauses 3 s after a slide or spin");
+    Check(!g4, "no learning while the wheel is flicked through centre");
     // Latency estimator learned with the physical angle (manual mode, 720 deg), then the wheel is
     // measured as the game's steering angle (auto mode: 431 deg per half range, opposite sign).
     // After rescale the compensation k*lag*wheelSpeed must be the same force, not the opposite.

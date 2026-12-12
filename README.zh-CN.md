@@ -112,12 +112,12 @@ flowchart TB
 | `language` | auto | 窗口和日志的语言：`auto`（跟随 Windows 显示语言）、`zh` 或 `en`。 |
 | `gain` | 1.0 | 总增益，1.0 = 和不用 gt7ffb 时一样大。 |
 | `interp_frames` | 1.0 | 插值延迟（游戏帧，1 帧约 16.7ms）。越大越顺，越小越跟手。0.5~1.5。 |
-| `smooth_hz` | 45 | 插值后的低通平滑（Hz），0 = 不平滑。30~60。 |
+| `smooth_hz` | 80 | 插值后的低通平滑（Hz），0 = 不平滑。越小越顺，越大路面细节越清楚。45~100。 |
 | `gamma` | 0.85 | 力曲线。小于 1 放大小力，中心更清楚。0.75~1.0。 |
 | `min_force` | 0 | 最小力，克服齿轮/皮带盘的机械摩擦（0.03~0.08）。直驱保持 0。 |
 | `softclip` | 0.85 | 软限幅起点，超过的部分平滑压缩，不硬顶死。 |
 | `impact_slew` | 15 | 游戏的力每秒最多变化多少（满量程/秒），只管撞击。0 = 不限制。 |
-| `chatter_cap` | 0.15 | 打滑抖动抑制，来回乱跳压到这个幅度左右。0 = 关。 |
+| `chatter_cap` | 0.15 | 打滑抖动抑制，来回乱跳压到这个幅度左右。压路肩、草地、沙石、粗糙路面时（方向盘转角 90° 以内）保留游戏自己的震动。0 = 关。 |
 | `chatter_hz` | 8 | 抑制时保留下来的力的平滑程度（Hz）。6~10。 |
 | `slew` | 0 | 总输出（含路感）的变化速率上限。一般保持 0，用 `impact_slew`。 |
 | `out_hz` | 500 | 发给方向盘的刷新率（Hz）。 |
@@ -137,7 +137,7 @@ flowchart TB
 | `road` | 0.12 | 颠簸冲击大小，方向反了就改成负数。 |
 | `kerb`、`kerb_ref` | 0.05、0.30 | 路肩/粗糙路面震动幅度，以及多大的悬挂速度（m/s）算“满”。 |
 | `slip`、`slip_start`、`slip_full`、`slip_hz` | 0.04、0.08、0.30、30 | 抱死/空转震动：幅度、开始和最强的滑移率、频率。 |
-| `vib_min_hz`、`vib_max_hz` | 20、50 | 路面震动频率范围，随车速变化。 |
+| `vib_min_hz`、`vib_max_hz` | 20、90 | 路面震动频率范围。范围内随车速变化：每走 0.6 米震一下，和神力科莎的草地一样。 |
 | `record` | 0 | 1 = 把每次驾驶记到 `logs\rec-*.csv`（每秒 100 行，一小时约 50MB）。 |
 
 **症状速查**
@@ -153,8 +153,8 @@ flowchart TB
 | 打滑时方向盘狂抖 | `chatter_cap` 0.08 |
 | 打滑时太“死” | `chatter_cap` 0.25（0 = 原版） |
 | 撞车冲击太硬 | `impact_slew` 10（0 = 原版） |
-| 有台阶感、不够顺 | `interp_frames` 1.5 或 `smooth_hz` 30 |
-| 太钝、不跟手 | `interp_frames` 0.5 或 `smooth_hz` 60 |
+| 有台阶感、不够顺 | `interp_frames` 1.5 或 `smooth_hz` 45 |
+| 太钝、不跟手 | `interp_frames` 0.5 或 `smooth_hz` 0（不平滑） |
 
 学到的值保存在 `logs\latcomp_state.txt`。换了方向盘就删掉它，重新开两三分钟。
 
@@ -192,7 +192,7 @@ build.bat D:\path\gt7ffb  :: gt7ffb.dll 和 gt7ffb.exe 生成到别的文件夹
 | `testhost.exe [--prx <libScePad.prx>] [--seconds N]` | 不开游戏的端到端测试：映射真实的手柄模块，往跳转表里放假的 SDL 函数，加载 `..\gt7ffb.dll`，模拟模拟器 60Hz 的力和一个假的 GT7 遥测服务器，检查刷新率、效果和时序。游戏运行时不要跑，它会占用同一个遥测端口。 |
 | `replay.exe <rec.csv>` | 把录下来的驾驶数据用几组参数离线重放，比较延迟补偿和撞击限速的效果。 |
 
-`tools\make-release.ps1 -Version 1.4` 编译并打包发行压缩包（含 `package\` 里的文件、源码和 `SHA256SUMS.txt`）。
+`tools\make-release.ps1 -Version 1.5` 编译并打包发行压缩包（含 `package\` 里的文件、源码和 `SHA256SUMS.txt`）。
 
 ## 项目结构
 

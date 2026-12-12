@@ -13,7 +13,7 @@
 #include <vector>
 #include "latcomp.h"
 
-struct Row { double t, x, raw, wheel, speed, telAge, compRec; int flags; };
+struct Row { double t, x, raw, wheel, speed, telAge, compRec; int flags; double chat, slip; };
 
 static bool Driving(const Row& r) {
     return (r.flags & 1) && !(r.flags & 6) && r.telAge < 0.25 && !isnan(r.wheel);
@@ -88,6 +88,7 @@ struct CentreJudge {
 static Result Run(const std::vector<Row>& rows, const Variant& v, bool print) {
     AngleHist h;
     PhaseEst est, judge;
+    LearnGate lg;
     GameForceGate gfg;
     LatComp lc;
     WheelRate wr;
@@ -133,7 +134,8 @@ static Result Run(const std::vector<Row>& rows, const Variant& v, bool print) {
         double rate = (r.wheel - h.at(r.t - 0.02)) / 0.02;
         bool ok = Driving(r);
         bool centre = ok && r.speed * 3.6 > 50 && fabs(r.wheel) < 0.07;
-        if (centre && gfg.on) est.add(r.wheel, rate, r.x);
+        bool settled = lg.ok(r.t, r.chat > 0.1 || r.slip > 0, rate);
+        if (centre && gfg.on && settled) est.add(r.wheel, rate, r.x);
         if (r.t >= nextSolve) { nextSolve = r.t + 0.5; est.solve(); }
         double dmpRow = sd.step(wv, v.damp, 0);
         double u = 0;
@@ -208,7 +210,7 @@ int main(int argc, char** argv) {
     for (char* p = strtok(line, ",\r\n"); p; p = strtok(NULL, ",\r\n")) cols.push_back(p);
     auto idx = [&](const char* n) { for (size_t i = 0; i < cols.size(); i++) if (cols[i] == n) return (int)i; return -1; };
     int iT = idx("t"), iMain = idx("main"), iComp = idx("comp"), iRaw = idx("raw"), iW = idx("wheel"), iSp = idx("speed"),
-        iFl = idx("flags"), iAge = idx("tel_age");
+        iFl = idx("flags"), iAge = idx("tel_age"), iChat = idx("chat"), iSlip = idx("slipAmt");
     if (iT < 0 || iMain < 0 || iRaw < 0 || iW < 0 || iSp < 0 || iFl < 0 || iAge < 0) { printf("missing columns (needs wheel)\n"); return 1; }
     std::vector<Row> rows;
     while (fgets(line, sizeof line, f)) {
@@ -217,7 +219,8 @@ int main(int argc, char** argv) {
         if (v.size() < cols.size()) continue;
         double comp = iComp >= 0 ? v[iComp] : 0.0;
         double m = v[iMain], pre = copysign(pow(fabs(m), 1.0 / g_gamma), m);  // undo the force curve
-        rows.push_back({v[iT], pre - comp, v[iRaw], v[iW], v[iSp], v[iAge], comp, (int)v[iFl]});
+        rows.push_back({v[iT], pre - comp, v[iRaw], v[iW], v[iSp], v[iAge], comp, (int)v[iFl], iChat >= 0 ? v[iChat] : 0.0,
+                        iSlip >= 0 ? v[iSlip] : 0.0});
     }
     fclose(f);
     printf("%zu rows\nestimator (fed with the output before compensation):\n", rows.size());

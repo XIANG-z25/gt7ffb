@@ -160,6 +160,18 @@ struct PhaseEst {
     }
 };
 
+// Which samples PhaseEst may learn from. After a slide, a spin, wheelspin or a lock-up the force follows
+// the car rather than the wheel, and flicking the wheel through centre (> 3 rad/s, e.g. catching a
+// spin) gives those samples so much weight that one recovery pulled the learned delay from ~50 to 2 ms.
+// Call every tick: `unsettled` holds learning off for 3 s after it was last true.
+struct LearnGate {
+    double calmUntil = -1e9;
+    bool ok(double t, bool unsettled, double wheelRate) {
+        if (unsettled) calmUntil = t + 3.0;
+        return t >= calmUntil && fabs(wheelRate) < 3.0;
+    }
+};
+
 // When the front tyres are far past their grip (big slides, full lock) GT7 sends a force that jumps
 // back and forth by 30-60 % of full scale from one update to the next (20-40 Hz). The second
 // difference of successive game updates picks that up while a ramp gives ~0 and a single step only
@@ -191,6 +203,19 @@ struct ChatterFilter {
         return xs + (1.0 - s) * (x - xs);
     }
 };
+
+// How much the chatter filter may act (the `w` of ChatterFilter::step), from what the front suspension
+// does and how far the wheel is turned. Kerbs, grass, gravel and rough tarmac shake the suspension
+// (telemetry "rough" 0.04-0.25 m/s, smooth road under 0.04); in the big slides that make GT7's force
+// chatter it stays calm (median 0.013) and the wheel is far round (median ~140 deg, rarely under
+// 100 deg). So from rough 0.03 (full at 0.07, with kerb_ref 0.30) the game's own rumble is kept up to
+// ~90 deg of wheel angle; past ~125 deg it counts as a slide again.
+// absWheel in rad (negative = unknown: texture alone decides).
+inline double ChatterWeight(double rough, double kerbRef, double absWheel) {
+    double tex = Smooth01((rough / std::max(kerbRef, 0.01) - 0.10) / 0.133);
+    double big = absWheel >= 0 ? Smooth01((absWheel - 1.6) / 0.6) : 0.0;
+    return 1.0 - tex * (1.0 - big);
+}
 
 // Exponentially-forgetting linear regression of force against the angle delayed by each
 // candidate lag (0..200 ms); the lag with the best fit is the game's delay, its slope the stiffness.

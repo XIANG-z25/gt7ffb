@@ -48,7 +48,7 @@ struct Cfg {
     // layer 1: the game's own force
     double gain = 1.0;        // 1.0 = same size as the emulator's output
     double interp = 1.0;      // interpolation delay in game frames
-    double smooth_hz = 45.0;  // low-pass after interpolation, 0 = off
+    double smooth_hz = 80.0;  // low-pass after interpolation, 0 = off
     double gamma = 1.0;       // <1 boosts small forces
     double min_force = 0.0;
     double softclip = 0.85;
@@ -77,7 +77,7 @@ struct Cfg {
     double slip = 0.04;       // lock-up / wheelspin vibration amplitude
     double slip_start = 0.08, slip_full = 0.30;
     double slip_hz = 30.0;
-    double vib_min_hz = 20.0, vib_max_hz = 50.0;
+    double vib_min_hz = 20.0, vib_max_hz = 90.0;
     int record = 0;
     int language = kLangAuto;  // status messages and log: auto (Windows display language), en, zh
 };
@@ -128,7 +128,7 @@ struct TelSnap {
     bool valid = false;
     char fmt = 0;
     uint16_t flags = 0;
-    double speed = 0, kickHp = 0, rough = 0, slipAmt = 0, slipF = 0;
+    double speed = 0, kickHp = 0, rough = 0, roughFast = 0, slipAmt = 0, slipF = 0;
     double svFL = 0, svFR = 0, brake = 0, throttle = 0, steer = 0;
 };
 static TelSnap g_tel;
@@ -767,7 +767,7 @@ static DWORD WINAPI TelemetryThread(void*) {
     int32_t prevId = 0;
     float prevSusp[4] = {};
     HP1 hpKick, hpRough;
-    double rough = 0;
+    double rough = 0, roughFast = 0;
 
     for (;;) {
         double t = Now();
@@ -825,10 +825,12 @@ static DWORD WINAPI TelemetryThread(void*) {
             kickHp = hpKick.step(sv[0] - sv[1], 3.0, dtp);
             double hf = hpRough.step(0.5 * (sv[0] + sv[1]), 6.0, dtp);
             rough = Ema(rough, fabs(hf), dtp, 0.08);
+            // the vibration follows the surface within a frame or two (the slow one decides kerb or slide)
+            roughFast = Ema(roughFast, fabs(hf), dtp, 0.03);
         } else {
             hpKick.reset();
             hpRough.reset();
-            rough = 0;
+            rough = roughFast = 0;
         }
         prevId = p.id;
         memcpy(prevSusp, p.susp, sizeof prevSusp);
@@ -853,6 +855,7 @@ static DWORD WINAPI TelemetryThread(void*) {
         ts.speed = v;
         ts.kickHp = on ? kickHp : 0;
         ts.rough = on ? rough : 0;
+        ts.roughFast = on ? roughFast : 0;
         ts.slipAmt = on ? slipAmt : 0;
         ts.slipF = slipF;
         ts.svFL = svFL;
@@ -1106,6 +1109,7 @@ static DWORD WINAPI OutputThread(void*) {
     // latency compensation state
     AngleHist hist;
     PhaseEst est;
+    LearnGate learnGate;
     double kScale = 0;  // angle measure est.k is in (rad per axis unit), 0 = unknown
     if (LoadLatState(est, &kScale))
         Log(TR(L"延迟补偿: 沿用上次学到的值 延迟 %.0fms 刚度 %.2f/rad",
@@ -1304,8 +1308,10 @@ static DWORD WINAPI OutputThread(void*) {
                     nextWheelTry = t + 5.0;
                     WheelJobPost(kJobList, c);
                 }
-                // sample every axis together with the game's own steering angle (packet B / ~ only)
-                if (telOk && ts.fmt != 'A' && ts.speed > 3.0 && ts.t != lastDetT) {
+                // sample every axis together with the game's own steering angle (packet B / ~ only).
+                // WinMM serialises joystick calls: joyGetPosEx here would wait for the worker's
+                // enumeration (40-260 ms every 5 s until the wheel is found), so skip while it runs.
+                if (WheelJobIdle() && telOk && ts.fmt != 'A' && ts.speed > 3.0 && ts.t != lastDetT) {
                     lastDetT = ts.t;
                     for (int j = 0; j < joys.n; j++) {
                         JOYINFOEX ji;
@@ -1378,11 +1384,14 @@ static DWORD WINAPI OutputThread(void*) {
         double gfGate = gfg.step(t, raw, dt);
         if (!gfg.on && telOk && ts.speed > 3.0) gfOffN++;
 
-        // learn, near centre, how far the force (after our own smoothing) trails the wheel (100 Hz)
+        // learn, near centre, how far the force (after our own smoothing) trails the wheel (100 Hz),
+        // only while the car is settled (see LearnGate)
+        double wRate = wheelOk ? (wheel - hist.at(t - 0.02)) / 0.02 : 0.0;
+        bool settledOk = learnGate.ok(t, chat.s > 0.1 || (telOk && ts.slipAmt > 0), wRate);
         if (t >= nextLearn) {
             nextLearn = t + 0.01;
-            if (wheelOk && telOk && gfg.on && !bypass && ts.speed * 3.6 > 50.0 && fabs(wheel) < 0.07)
-                est.add(wheel, (wheel - hist.at(t - 0.02)) / 0.02, xg);
+            if (wheelOk && telOk && gfg.on && !bypass && ts.speed * 3.6 > 50.0 && fabs(wheel) < 0.07 && settledOk)
+                est.add(wheel, wRate, xg);
         }
 
         // slide chatter: GT7's force jumps back and forth when the front tyres are far past their grip
@@ -1392,10 +1401,9 @@ static DWORD WINAPI OutputThread(void*) {
         }
         double xc = xg;
         if (c.chatter_cap > 0) {
-            // kerbs at small steering angles keep the game's own rumble
-            double wA = wheelOk ? Smooth01((fabs(wheel) - 0.52) / 0.52) : 0.0;
-            double kerbW = telOk ? Smooth01((ts.rough / std::max(c.kerb_ref, 0.01) - 0.2) / 0.2) : 0.0;
-            xc = chat.step(xg, t, c.chatter_cap, c.chatter_hz, 1.0 - (1.0 - wA) * kerbW, dt);
+            // kerbs, grass, gravel and rough tarmac keep the game's own rumble unless the car is in a big slide
+            double w = telOk ? ChatterWeight(ts.rough, c.kerb_ref, wheelOk ? fabs(wheel) : -1.0) : 1.0;
+            xc = chat.step(xg, t, c.chatter_cap, c.chatter_hz, w, dt);
             if (chat.s > 0.3) chatN++;
         } else {
             chat.s = 0;
@@ -1452,11 +1460,12 @@ static DWORD WINAPI OutputThread(void*) {
         kick = g_kick.eval(t, c.interp);
         ReleaseSRWLockShared(&g_kickLock);
         gate = Ema(gate, telOk ? 1.0 : 0.0, dt, 0.03);
-        double roughT = telOk ? c.kerb * std::min(ts.rough / c.kerb_ref, 1.5) : 0.0;
+        double roughT = telOk ? c.kerb * std::min(ts.roughFast / c.kerb_ref, 1.5) : 0.0;
         double slipT = telOk ? c.slip * ts.slipAmt : 0.0;
-        roughAmp = Ema(roughAmp, roughT, dt, 0.03);
+        roughAmp = Ema(roughAmp, roughT, dt, 0.01);
         slipAmp = Ema(slipAmp, slipT, dt, 0.02);
-        double fR = std::clamp(ts.speed * 3.6 / 3.0, c.vib_min_hz, c.vib_max_hz);
+        // like a surface's vibration in Assetto Corsa: one cycle every 0.6 m travelled (AC's grass)
+        double fR = std::clamp(ts.speed / 0.6, c.vib_min_hz, c.vib_max_hz);
         phR = fmod(phR + 2.0 * M_PI * fR * dt, 2.0 * M_PI);
         phS = fmod(phS + 2.0 * M_PI * c.slip_hz * dt, 2.0 * M_PI);
         double vib = roughAmp * sin(phR) + slipAmp * sin(phS);
