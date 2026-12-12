@@ -1,0 +1,247 @@
+﻿gt7ffb v1.4 - rebuilt force feedback for GT7 (RyGT and RyGT-based TuberGT7)
+=============================================================================
+Chinese version: 使用说明.txt. Project page: https://github.com/XIANG-z25/gt7ffb
+
+1. What it does
+---------------
+In RyGT-based emulators, GT7 updates the wheel force only a few dozen times a second, in steps,
+and 40-90 ms after the wheel has moved. The centre feels vague, the wheel sways, and it shakes
+violently in slides. gt7ffb loads into the emulator and takes over the force feedback output:
+
+  1. Reconstruction: the game's force is interpolated and smoothed to 500 updates a second.
+  2. Latency compensation: gt7ffb reads the real wheel angle, learns how late the game's force is,
+     and adds the part that has not arrived yet. The centre is firm and a released wheel no longer
+     sways.
+  3. Impact limiter: crashes make the game's force jump 50-70 % in one frame; gt7ffb turns that into
+     a short, solid knock.
+  4. Slide-chatter suppression: in slides and at big countersteer, GT7's force flips back and forth
+     every frame. Only the flipping is removed; you still feel which way the car pulls.
+  5. Road feel from telemetry: from GT7's own telemetry, gt7ffb adds bump kicks (one front wheel on
+     a bump or hole), kerb and rough-road vibration, and front lock-up / wheelspin vibration.
+
+No game or emulator file is changed. Without gt7ffb.exe you get the original force feedback; while
+it runs, press B at any time to switch to the original for comparison.
+
+
+2. Requirements
+---------------
+  - Emulator: RyGT (github.com/RyGT-Team/RyGT) or a version based on it.
+      TuberGT7 1.2.3: used daily by the author with GT7 1.71 and a Simucube 3.
+      Official RyGT 2026-12-03: checked offline, all hook points found; not driven in the game
+      yet - reports are welcome.
+    gt7ffb uses no fixed offsets: at start it finds SDL2's force-feedback functions in
+    libs\libScePad.prx (slots 137-141 of SDL's dynamic-API jump table, the same in every SDL2
+    version). If they are not found it says "SDL force-feedback functions not found" and hooks
+    nothing; the game runs as usual.
+  - Windows 10 / 11, 64-bit.
+  - The wheel already has force feedback in the emulator (direct drive, belt or gear), sent through
+    SDL (the default). If the wheel turns but has no force, see section 8.
+  - Tuned on a Simucube 3. Other brands work the same way; follow section 5.
+
+
+3. Install
+----------
+  1. Unzip anywhere, for example to gt7ffb\ in the emulator folder.
+  2. In the launcher's wheel settings set:
+       force feedback strength 200 %, damping 0, detail 0,
+       steering rotation = the angle set in your wheel driver (for example 720 in both)
+     Change these in the launcher UI. If you edit ryty-wheel.ini directly, the launcher overwrites
+     it with the UI values the next time the game starts.
+     Why: the emulator computes damping and detail at the game's frame rate, so they arrive late
+     and mixed into the force, which makes the wheel sticky and swaying. gt7ffb cannot remove that,
+     so turn them off and let the wheel driver do the damping (in real time, without delay).
+  3. Close other programs that use GT7 telemetry (SimHub's GT7 plugin, GT7 dashboards, port 33740),
+     otherwise feature 5 (road feel) is missing. Everything else still works.
+
+
+4. Use
+------
+  1. Start gt7ffb.exe; it waits for the game. Then start the game from the launcher. Starting
+     gt7ffb.exe while the game is already running also works.
+  2. The window says "Injected." Once you are on track, the status line starts updating.
+  3. First time only: drive 2-3 minutes on a track with a long straight and take a few corners,
+     until the status changes from "comp: finding the wheel" / "comp: learning" to "comp: on".
+     Only then is the centre feel final. Later sessions start compensated.
+  4. Keys (in the gt7ffb window):
+       B  switch between rebuilt and original force feedback
+       L  latency compensation on / off
+       R  reload gt7ffb.ini (saving the file reloads it anyway)
+       Q  close the window (the plugin keeps working in the game until the game exits)
+  5. Status line:
+       in xxHz        rate of force updates from the game; 20-130 while driving is normal
+       out xxxHz      rate gt7ffb sends to the wheel, about 500 while driving
+       force a%->b%   the game's force -> the output force (percent of full scale)
+       clip           share of time above full scale; above 2 % for long means too heavy:
+                      lower the max torque in the wheel driver (or gain)
+       tel B 60Hz     GT7 telemetry received; "tel: no data" = port in use or not on track yet
+       comp: finding the wheel   drive and take a few corners, gt7ffb finds the wheel itself
+       comp: learning            keep driving on straights, the first time takes 1-2 minutes
+       comp: on lag xxms         active; xx is the learned game delay (40-90 ms is normal and
+                                 varies a little every time)
+  6. Language: the window and the log follow the Windows display language. To choose, set
+     language = en (English) or language = zh (Chinese) in gt7ffb.ini.
+
+
+5. Force feedback settings (in this order)
+------------------------------------------
+  Step 1  Launcher: force feedback strength 200 %, damping 0, detail 0, rotation = the angle in the
+          wheel driver (see section 3).
+
+  Step 2  Wheel driver (base software). gt7ffb already shapes the force; the driver should process
+          it as little as possible and keep its real-time damping:
+    - Max torque / overall strength: set the overall weight here. Start with a value that is not
+      tiring for a full lap; direct drive usually 8-15 Nm. Keep gain = 1.0 in gt7ffb.ini.
+    - Damping: medium, don't turn it off. The driver's damping is real-time and is what keeps a
+      released wheel calm.
+    - Inertia: medium, not too low. Too low makes a released wheel buzz (10-20 times a second).
+    - Friction: low to medium. Too high makes the centre sticky and hides detail.
+    - Smoothing / reconstruction / interpolation filters (for example Fanatec INT): off or minimum.
+      gt7ffb has already smoothed the force; more only adds delay.
+    - Detail / responsiveness / FFB aggressiveness: medium. Too low feels blurry, too high grainy.
+    - Road texture boost, static force reduction, centre spring: off or very low; road feel is set
+      in gt7ffb.ini.
+    - The driver's own telemetry effects (RPM, gear shift, ABS, cornering G and so on): off.
+      The emulator gives the driver no data for them; gt7ffb provides the road feel.
+
+    The author's Simucube 3 (Simucube Tuner), as a reference:
+      max torque 12.8 Nm       steering range 720 (same as the launcher)
+      Detail strength 51       Damping 15.3
+      Inertia 4.7              Friction 5.6
+      Road texture boost 10    Static force reduction 0
+      all telemetry effects off
+    For other brands look for the same kind of settings: damping, inertia and friction medium-low,
+    smoothing off, detail in the middle.
+
+  Step 3  The game's own force feedback settings: no special changes; set the overall weight in the
+          driver first.
+
+  Step 4  Drive a few laps. If something feels wrong, change gt7ffb.ini using the table in section 6,
+          one setting at a time. Saving applies it immediately.
+
+
+6. Quick tuning (gt7ffb.ini; open with Notepad, saving applies immediately)
+---------------------------------------------------------------------------
+  Symptom                                What to change
+  -------------------------------------  -------------------------------------------------------
+  Too light / too heavy                  max torque in the wheel driver (or gain)
+  Centre vague, slow left-right sway     latcomp up (2.0-2.2)
+  Centre dull, sticky, blurry            latcomp down (1.6-1.7); driver detail not too low,
+                                         damping not too high
+  Centre too hard, returns too strongly  latcomp down (1.2-1.5), or 0 to turn it off
+  Small forces near centre too weak      gamma down (0.8)
+  Released wheel buzzes                  latcomp_hz down (12); a bit more inertia and damping
+                                         in the driver
+  Jerks on quick corrections             latcomp_max down (0.08-0.10), or latcomp 1.5
+  Wheel shakes wildly in slides          chatter_cap down (0.08)
+  Slides feel dead                       chatter_cap up (0.25); 0 = original
+  Crashes hit too hard                   impact_slew down (10); 0 = original crashes
+  Not smooth, steppy                     interp_frames up (1.5), or smooth_hz down (30)
+  Too dull, not direct                   interp_frames down (0.5), or smooth_hz up (60)
+  Bump kicks too strong / too weak       road (0.06-0.20; negative if the direction is wrong)
+  Kerb vibration too strong / too weak   kerb (0.02-0.08)
+  Lock-up / wheelspin too strong / weak  slip (0-0.06)
+  Gear / belt wheel sticky at centre     min_force = 0.03-0.08
+  Only smoothing, no road feel           telemetry = 0
+
+  Every setting is explained in gt7ffb.ini. If you get lost, copy the original gt7ffb.ini from the
+  zip back.
+
+
+7. How it decides (for deeper tuning)
+-------------------------------------
+  - Latency compensation works only near the centre (within about +-25 degrees) and above 20 km/h;
+    it fades out at big countersteer.
+    Added force = latcomp x learned centre stiffness x learned delay x wheel speed. The learned
+    values are kept in logs\latcomp_state.txt; after changing wheels, or if it learned something
+    odd, delete the file and drive 2-3 minutes again.
+  - Slide-chatter suppression looks for the game's force flipping "one frame left, one frame right".
+    Normal steering forces change smoothly and crashes are one-off steps, so they don't trigger it.
+    Every 10 s the log notes how long the suppression was active.
+  - While the game sends no force (autopilot before a rolling start, after the finish, replays),
+    the compensation switches off, so the wheel never steers by itself.
+
+
+8. Troubleshooting
+------------------
+  The wheel turns but has no force at all (even without gt7ffb)
+    The emulator only enables force feedback for wheels it recognises. Close the launcher and the
+    game, then add a line at the end of CUSA24769.RyGT.ini in the emulator folder, with your wheel's
+    VID/PID (Device Manager -> device properties -> Hardware Ids):
+        env=1|SDL_JOYSTICK_WHEEL_DEVICES=0x16d0/0x0d66
+    The example is a Simucube 3 SC-Link Hub.
+  "in" stays at 0Hz and the force feels original
+    The emulator does not send its force through SDL, so gt7ffb gets nothing. For example TuberGT7
+    with DirectInput force feedback on (environment variable RYGT_FFB_DINPUT=1): remove it.
+  Antivirus warning
+    gt7ffb loads its DLL into the game with a remote thread, which antivirus programs often block.
+    The full source is in the source\ folder (and on GitHub); build it yourself with
+    source\build.bat if you prefer (needs Visual Studio 2022 Build Tools).
+  Injection failed, error 5
+    The game runs as administrator: right-click gt7ffb.exe and choose "Run as administrator".
+  "SDL force-feedback functions not found in libScePad.prx"
+    This emulator version's pad module is not like RyGT's. gt7ffb does nothing; the game runs as
+    usual. Please open an issue on GitHub with the emulator's name and version.
+  "Telemetry port ... is in use"
+    SimHub or a similar program has GT7 telemetry open; turn off its GT7 plugin. gt7ffb retries
+    every 10 s.
+  Force direction reversed
+    Switch force feedback inversion in the launcher's wheel settings (FfbInvert in ryty-wheel.ini).
+  Status stays at "comp: finding the wheel"
+    Drive and take a few corners. If it never finishes, set wheel_vid / wheel_pid / wheel_axis /
+    wheel_range_deg in gt7ffb.ini by hand (explained there, with an example).
+  More sway with compensation on
+    Usually a manually set wheel with the wrong direction: set wheel_invert = 1, or press L to
+    compare without compensation.
+  Reporting a problem
+    Set record = 1 in gt7ffb.ini, drive a lap, and open an issue on GitHub with logs\gt7ffb.log and
+    the rec-*.csv file. Say which corner and what felt wrong. (The log contains file paths from your
+    PC; have a look before posting.)
+
+
+9. Uninstall
+------------
+  Close the game and delete the folder. Change the launcher's wheel settings back as you like.
+
+
+10. Files
+---------
+  gt7ffb.exe           starts / injects the plugin and shows the status
+  gt7ffb.dll           the plugin (loaded into the game)
+  gt7ffb.ini           settings, with comments in Chinese and English
+  Manual.txt           this file
+  使用说明.txt          the same manual in Chinese
+  logs\                log, learned compensation values, recorded drives (created automatically)
+  source\              source code and build script
+  SHA256SUMS.txt       file checksums
+
+
+11. Changes
+-----------
+  v1.4
+    - The status window and the log are available in English. They follow the Windows display
+      language; set language = en or zh in gt7ffb.ini to choose.
+    - gt7ffb.ini comments in Chinese and English; English manual (this file).
+    - Force feedback feel and settings are the same as v1.3.
+  v1.3
+    - Official RyGT support: no longer tied to TuberGT7 1.2.3's libScePad.prx. The force-feedback
+      functions are found at run time in SDL2's dynamic-API jump table, so emulator updates keep
+      working; if they are not found, nothing is hooked and the game is unaffected.
+    - The game is found as GT7.exe or RyGT7.exe.
+    - New log line "SDL jump table ..." showing what was found.
+  v1.2
+    - Performance: file access, logging, recording and wheel search moved to a background thread;
+      the 500 Hz output thread is no longer held up.
+    - Output thread at MMCSS real-time priority, so it is not preempted at busy moments.
+    - After a slow USB write, missed updates are no longer sent in a burst.
+    - Learned compensation values convert automatically between automatic and manual wheel setup.
+    - New "Perf:" log line every 10 s.
+  v1.1
+    - Latency compensation rewritten (based on wheel speed): firm centre, no sway, no buzz.
+    - New impact limiter (impact_slew) and slide-chatter suppression (chatter_cap).
+    - Compensation off while the game sends no force (autopilot, replays).
+  v1.0
+    - First version: reconstruction, telemetry road feel, latency compensation (experimental).
+
+
+Unofficial tool. It has no connection to the makers of the game, the emulator or any wheel.
+Use at your own risk.

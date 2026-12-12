@@ -26,6 +26,7 @@
 #include "common.h"
 #include "dsp.h"
 #include "gt7tel.h"
+#include "lang.h"
 #include "latcomp.h"
 #include "padscan.h"
 #include "wheeldetect.h"
@@ -78,6 +79,7 @@ struct Cfg {
     double slip_hz = 30.0;
     double vib_min_hz = 20.0, vib_max_hz = 50.0;
     int record = 0;
+    int language = kLangAuto;  // status messages and log: auto (Windows display language), en, zh
 };
 
 static HMODULE g_self;
@@ -234,6 +236,7 @@ static void ParseCfg(const std::string& text, Cfg& c) {
         else if (k == "wheel_axis") c.wheel_axis = (int)d;
         else if (k == "wheel_invert") c.wheel_invert = (int)d;
         else if (k == "wheel_range_deg") c.wheel_range_deg = d;
+        else if (k == "language") c.language = ParseLanguage(v.c_str());
     }
     c.latcomp = std::clamp(c.latcomp, 0.0, 3.0);
     c.latcomp_max = std::clamp(c.latcomp_max, 0.0, 0.4);
@@ -265,7 +268,8 @@ static void LoadCfg() {
     Cfg c;
     std::string text;
     FILE* f = NULL;
-    if (_wfopen_s(&f, g_cfgPath, L"rb") == 0 && f) {
+    bool found = _wfopen_s(&f, g_cfgPath, L"rb") == 0 && f;
+    if (found) {
         char buf[4096];
         size_t n;
         while ((n = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n);
@@ -273,29 +277,31 @@ static void LoadCfg() {
         if (text.size() >= 3 && (uint8_t)text[0] == 0xEF && (uint8_t)text[1] == 0xBB && (uint8_t)text[2] == 0xBF)
             text.erase(0, 3);
         ParseCfg(text, c);
-    } else {
-        Log(L"没有找到配置文件 %s，使用默认值", g_cfgPath);
     }
+    g_english = LanguageIsEnglish(c.language);
+    if (!found) Log(TR(L"没有找到配置文件 %s，使用默认值", L"Config file %s not found, using defaults"), g_cfgPath);
     WIN32_FILE_ATTRIBUTE_DATA fa;
     if (GetFileAttributesExW(g_cfgPath, GetFileExInfoStandard, &fa)) g_cfgTime = fa.ftLastWriteTime;
     AcquireSRWLockExclusive(&g_cfgLock);
     g_cfg = c;
     ReleaseSRWLockExclusive(&g_cfgLock);
     InterlockedIncrement(&g_cfgVer);
-    Log(L"配置: gain=%.2f interp=%.2f smooth=%.0fHz gamma=%.2f min=%.3f softclip=%.2f slew=%.0f impact_slew=%.0f chatter=%.2f@%.0fHz out=%.0fHz | "
+    Log(L"%s gain=%.2f interp=%.2f smooth=%.0fHz gamma=%.2f min=%.3f softclip=%.2f slew=%.0f impact_slew=%.0f chatter=%.2f@%.0fHz out=%.0fHz | "
         L"telemetry=%d hb=%c road=%.3f kerb=%.3f/%.2f slip=%.3f(%.2f-%.2f @%.0fHz) vib=%.0f-%.0fHz record=%d",
-        c.gain, c.interp, c.smooth_hz, c.gamma, c.min_force, c.softclip, c.slew, c.impact_slew, c.chatter_cap, c.chatter_hz, c.out_hz,
+        TR(L"配置:", L"Config:"), c.gain, c.interp, c.smooth_hz, c.gamma, c.min_force, c.softclip, c.slew, c.impact_slew, c.chatter_cap, c.chatter_hz, c.out_hz,
         c.telemetry,
         c.heartbeat, c.road, c.kerb, c.kerb_ref, c.slip, c.slip_start, c.slip_full, c.slip_hz, c.vib_min_hz,
         c.vib_max_hz, c.record);
+    const wchar_t* latMode = c.latency_ms > 0 ? TR(L"固定", L"fixed") : TR(L"自动", L"auto");
     if (c.wheel_vid)
-        Log(L"延迟补偿: latcomp=%.2f max=%.2f shiver_damp=%.3f hz=%.0f latency=%s 方向盘(手动)=%04x:%04x 轴%d 范围%.0f° 反向%d", c.latcomp,
-            c.latcomp_max, c.shiver_damp, c.latcomp_hz, c.latency_ms > 0 ? L"固定" : L"自动", c.wheel_vid, c.wheel_pid, c.wheel_axis,
+        Log(TR(L"延迟补偿: latcomp=%.2f max=%.2f shiver_damp=%.3f hz=%.0f latency=%s 方向盘(手动)=%04x:%04x 轴%d 范围%.0f° 反向%d",
+               L"Latency comp: latcomp=%.2f max=%.2f shiver_damp=%.3f hz=%.0f latency=%s wheel (manual)=%04x:%04x axis %d range %.0f° invert %d"),
+            c.latcomp, c.latcomp_max, c.shiver_damp, c.latcomp_hz, latMode, c.wheel_vid, c.wheel_pid, c.wheel_axis,
             c.wheel_range_deg, c.wheel_invert);
     else
-        Log(L"延迟补偿: latcomp=%.2f max=%.2f shiver_damp=%.3f hz=%.0f latency=%s 方向盘=自动识别", c.latcomp, c.latcomp_max,
-            c.shiver_damp, c.latcomp_hz,
-            c.latency_ms > 0 ? L"固定" : L"自动");
+        Log(TR(L"延迟补偿: latcomp=%.2f max=%.2f shiver_damp=%.3f hz=%.0f latency=%s 方向盘=自动识别",
+               L"Latency comp: latcomp=%.2f max=%.2f shiver_damp=%.3f hz=%.0f latency=%s wheel=auto-detect"),
+            c.latcomp, c.latcomp_max, c.shiver_damp, c.latcomp_hz, latMode);
 }
 
 // ------------------------------------------------------------------ physical wheel angle (WinMM)
@@ -377,8 +383,9 @@ static bool WheelFindManual(int vid, int pid, int axis, int invert, double range
         s->scale = rangeDeg * 0.5 * M_PI / 180.0 * inv;
         s->offset = 0;
         s->rightSign = inv;
-        Log(L"方向盘角度(手动): WinMM 手柄 %u (%04x:%04x) 轴 %c 全程 %.0f°", i, caps.wMid, caps.wPid, kAxisName[axis],
-            rangeDeg);
+        Log(TR(L"方向盘角度(手动): WinMM 手柄 %u (%04x:%04x) 轴 %c 全程 %.0f°",
+               L"Wheel angle (manual): WinMM joystick %u (%04x:%04x) axis %c, full range %.0f°"),
+            i, caps.wMid, caps.wPid, kAxisName[axis], rangeDeg);
         return true;
     }
     return false;
@@ -501,7 +508,7 @@ static void MaybeReload() {
     if (req || CompareFileTime(&ft, &g_cfgTime) != 0) {
         Sleep(50);  // let the editor finish writing
         LoadCfg();
-        SetMsg(L"配置已重新加载");
+        SetMsg(TR(L"配置已重新加载", L"Config reloaded"));
     }
 }
 
@@ -523,7 +530,8 @@ static void Capture(void* h, int id, const SdlEffect* e) {
     ReleaseSRWLockExclusive(&g_effLock);
     if (first) {
         InterlockedExchange(&g_st->active, 1);
-        Log(L"捕获到游戏的恒定力效果 (haptic=%p id=%d)", h, id);
+        Log(TR(L"捕获到游戏的恒定力效果 (haptic=%p id=%d)", L"Captured the game's constant-force effect (haptic=%p id=%d)"), h,
+            id);
     }
 }
 
@@ -728,7 +736,9 @@ static DWORD WINAPI TelemetryThread(void*) {
         a.sin_port = htons((u_short)c.listen_port);
         a.sin_addr.s_addr = htonl(INADDR_ANY);
         if (bind(s, (sockaddr*)&a, sizeof a) == 0) break;
-        SetMsg(L"遥测端口 %d 被占用（SimHub 的 GT7 遥测开着吗？），10 秒后重试", c.listen_port);
+        SetMsg(TR(L"遥测端口 %d 被占用（SimHub 的 GT7 遥测开着吗？），10 秒后重试",
+                  L"Telemetry port %d is in use (is SimHub's GT7 telemetry on?), retrying in 10 s"),
+               c.listen_port);
         closesocket(s);
         Sleep(10000);
     }
@@ -744,7 +754,8 @@ static DWORD WINAPI TelemetryThread(void*) {
             swprintf_s(w, L"%S ", ip);
             list += w;
         }
-        Log(L"遥测: 监听 %d，向 %s端口 %d 发心跳 '%c'", c.listen_port, list.c_str(), c.game_port, c.heartbeat);
+        Log(TR(L"遥测: 监听 %d，向 %s端口 %d 发心跳 '%c'", L"Telemetry: listening on %d, heartbeat to %son port %d, type '%c'"),
+            c.listen_port, list.c_str(), c.game_port, c.heartbeat);
     }
 
     char hb = c.heartbeat;
@@ -783,7 +794,9 @@ static DWORD WINAPI TelemetryThread(void*) {
         if (n <= 0) continue;
         char fmt = 0;
         if (n < gt7::SIZE_A || !gt7::Decrypt(buf, n, dec, &fmt)) {
-            if (++bad == 1 || bad % 1000 == 0) Log(L"遥测: 收到 %llu 个无法解密的包 (长度 %d)", bad, n);
+            if (++bad == 1 || bad % 1000 == 0)
+                Log(TR(L"遥测: 收到 %llu 个无法解密的包 (长度 %d)", L"Telemetry: %llu packets could not be decrypted (length %d)"),
+                    bad, n);
             continue;
         }
         t = Now();
@@ -795,7 +808,8 @@ static DWORD WINAPI TelemetryThread(void*) {
             loggedFirst = true;
             locked = true;
             hb = fmt;
-            Log(L"遥测: 收到第一个 GT7 数据包，类型 '%c'，长度 %d", fmt, n);
+            Log(TR(L"遥测: 收到第一个 GT7 数据包，类型 '%c'，长度 %d", L"Telemetry: first GT7 packet received, type '%c', length %d"),
+                fmt, n);
         }
         g_st->telFormat = fmt;
 
@@ -870,7 +884,7 @@ static FILE* OpenRecording() {
     if (!f) return NULL;
     fprintf(f, "t,raw,recon,main,road,vib,total,level,bypass,tel_age,speed,flags,svFL,svFR,kickHp,rough,slipF,"
                "slipAmt,brake,throttle,steer,wheel,comp,estL_ms,estK,estR2,latOn,chat\n");
-    Log(L"开始记录: %s", path);
+    Log(TR(L"开始记录: %s", L"Recording to %s"), path);
     return f;
 }
 
@@ -1066,7 +1080,8 @@ static DWORD WINAPI OutputThread(void*) {
     DWORD avTask = 0;
     HANDLE av = AvSetMmThreadCharacteristicsW(L"Pro Audio", &avTask);
     if (!av) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-    Log(L"输出线程优先级: %s", av ? L"MMCSS Pro Audio" : L"Highest（MMCSS 不可用）");
+    Log(TR(L"输出线程优先级: %s", L"Output thread priority: %s"),
+        av ? L"MMCSS Pro Audio" : TR(L"Highest（MMCSS 不可用）", L"Highest (MMCSS unavailable)"));
     HANDLE tm = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     if (!tm) tm = CreateWaitableTimerW(NULL, FALSE, NULL);
 
@@ -1092,7 +1107,10 @@ static DWORD WINAPI OutputThread(void*) {
     AngleHist hist;
     PhaseEst est;
     double kScale = 0;  // angle measure est.k is in (rad per axis unit), 0 = unknown
-    if (LoadLatState(est, &kScale)) Log(L"延迟补偿: 沿用上次学到的值 延迟 %.0fms 刚度 %.2f/rad", est.lag * 1000.0, est.k);
+    if (LoadLatState(est, &kScale))
+        Log(TR(L"延迟补偿: 沿用上次学到的值 延迟 %.0fms 刚度 %.2f/rad",
+               L"Latency comp: using the values learned last time, lag %.0fms stiffness %.2f/rad"),
+            est.lag * 1000.0, est.k);
     double nextLearn = t, nextSave = t + 30.0;
     LatComp latc;
     WheelRate wrate;
@@ -1190,11 +1208,14 @@ static DWORD WINAPI OutputThread(void*) {
             g_st->perfCpuPct = t > perfT0 ? 100.0 * (cpuNow - cpu0) / (t - perfT0) : 0;
             if (active && t >= nextLog && perfWin.n) {
                 uint32_t drop = g_recDrop.exchange(0);
-                Log(L"性能: 循环 %.0fHz 唤醒迟到 平均 %.3f p99 %.2f 最长 %.2fms | 每拍 平均 %.3f 最长 %.2fms | "
-                    L"其中 USB 发送最长 %.2fms 其他最长 %.2fms | 插件 CPU %.2f%%%s",
+                Log(TR(L"性能: 循环 %.0fHz 唤醒迟到 平均 %.3f p99 %.2f 最长 %.2fms | 每拍 平均 %.3f 最长 %.2fms | "
+                       L"其中 USB 发送最长 %.2fms 其他最长 %.2fms | 插件 CPU %.2f%%%s",
+                       L"Perf: loop %.0fHz wake-up late avg %.3f p99 %.2f max %.2fms | per tick avg %.3f max %.2fms | "
+                       L"of which USB send max %.2fms other max %.2fms | plugin CPU %.2f%%%s"),
                     perfWin.n / std::max(t - perfWinT0, 1e-3), perfWin.lateSum / perfWin.n, perfWin.lateP99(),
                     perfWin.lateMax, perfWin.busySum / perfWin.n, perfWin.busyMax, perfWin.sendMax, perfWin.otherMax,
-                    100.0 * (cpuNow - cpuWin0) / std::max(t - perfWinT0, 1e-3), drop ? L" 记录丢行!" : L"");
+                    100.0 * (cpuNow - cpuWin0) / std::max(t - perfWinT0, 1e-3),
+                    drop ? TR(L" 记录丢行!", L" recording dropped rows!") : L"");
             }
             if (t >= nextLog) {
                 perfWin.reset();
@@ -1203,15 +1224,21 @@ static DWORD WINAPI OutputThread(void*) {
             }
             if (active && t >= nextLog) {
                 nextLog = t + 10;
-                Log(L"输入 %.0fHz 输出 %.0fHz 更新 %.2f/%.2fms 峰值 原%.0f%% 出%.0f%% 限幅 %.1f%% 遥测 %c %.0fHz "
-                    L"%.0fkm/h 路面 %.3f 震动 %.3f 错误 %ld%s",
+                Log(TR(L"输入 %.0fHz 输出 %.0fHz 更新 %.2f/%.2fms 峰值 原%.0f%% 出%.0f%% 限幅 %.1f%% 遥测 %c %.0fHz "
+                       L"%.0fkm/h 路面 %.3f 震动 %.3f 错误 %ld%s",
+                       L"In %.0fHz out %.0fHz update %.2f/%.2fms peak game %.0f%% out %.0f%% clipped %.1f%% telemetry %c %.0fHz "
+                       L"%.0fkm/h road %.3f vibration %.3f errors %ld%s"),
                     g_st->inRate, g_st->outRate, g_st->updMsAvg, updMax, peakRaw * 100, peakOut * 100,
                     g_st->clipPct, g_st->telFormat ? (wchar_t)g_st->telFormat : L'-', g_st->telRate,
-                    g_st->speedKmh, g_st->kick, g_st->vib, errs, g_st->bypass ? L" [原版模式]" : L"");
-                Log(L"延迟补偿%s: 方向盘%s %.1f° 延迟 %.0fms 刚度 %.2f/rad R²=%.2f%s 平均补偿 %.3f 读盘 %.3fms | "
-                    L"游戏无力(自动驾驶/回放) %.1fs 撞击限速生效 %.2fs 打滑抖动抑制 %.1fs",
-                    g_st->latOff ? L"(已关)" : L"", g_joy >= 0 ? L"正常" : L"未找到", g_st->wheelDeg, g_st->latMs,
-                    est.k, est.r2, est.valid ? L"" : L"(还在学习)", g_st->latComp,
+                    g_st->speedKmh, g_st->kick, g_st->vib, errs,
+                    g_st->bypass ? TR(L" [原版模式]", L" [original FFB]") : L"");
+                Log(TR(L"延迟补偿%s: 方向盘%s %.1f° 延迟 %.0fms 刚度 %.2f/rad R²=%.2f%s 平均补偿 %.3f 读盘 %.3fms | "
+                       L"游戏无力(自动驾驶/回放) %.1fs 撞击限速生效 %.2fs 打滑抖动抑制 %.1fs",
+                       L"Latency comp%s: wheel %s %.1f° lag %.0fms stiffness %.2f/rad R²=%.2f%s avg comp %.3f wheel read %.3fms | "
+                       L"no game force (autopilot/replay) %.1fs impact limiter %.2fs slide-chatter suppression %.1fs"),
+                    g_st->latOff ? TR(L"(已关)", L" (off)") : L"", g_joy >= 0 ? TR(L"正常", L"ok") : TR(L"未找到", L"not found"),
+                    g_st->wheelDeg, g_st->latMs, est.k, est.r2, est.valid ? L"" : TR(L"(还在学习)", L" (still learning)"),
+                    g_st->latComp,
                     joyN ? joySum / joyN * 1000.0 : 0.0, gfOffN / std::max(c.out_hz, 1.0),
                     impactN / std::max(c.out_hz, 1.0), chatN / std::max(c.out_hz, 1.0));
                 gfOffN = impactN = chatN = 0;
@@ -1262,8 +1289,9 @@ static DWORD WINAPI OutputThread(void*) {
                         JoyApply(sel);
                     } else if (!wheelWarned) {
                         wheelWarned = true;
-                        Log(L"没找到方向盘 %04x:%04x，延迟补偿不可用（wheel_vid = 0 可改为自动识别）", c.wheel_vid,
-                            c.wheel_pid);
+                        Log(TR(L"没找到方向盘 %04x:%04x，延迟补偿不可用（wheel_vid = 0 可改为自动识别）",
+                               L"Wheel %04x:%04x not found, latency compensation unavailable (wheel_vid = 0 finds the wheel automatically)"),
+                            c.wheel_vid, c.wheel_pid);
                     }
                 }
                 if (g_joy < 0 && t >= nextWheelTry && WheelJobIdle()) {
@@ -1301,8 +1329,9 @@ static DWORD WINAPI OutputThread(void*) {
                             g_joyScale = r.scale;
                             g_joyOffset = r.offset;
                             g_joyRightSign = 1;
-                            Log(L"自动识别方向盘: WinMM 手柄 %d (%04x:%04x) 轴 %c，游戏转向角 %.0f°/满量程，相关 %.3f", r.joy,
-                                g_joyCaps.wMid, g_joyCaps.wPid, kAxisName[r.axis], fabs(r.scale) * 180.0 / M_PI,
+                            Log(TR(L"自动识别方向盘: WinMM 手柄 %d (%04x:%04x) 轴 %c，游戏转向角 %.0f°/满量程，相关 %.3f",
+                                   L"Wheel found: WinMM joystick %d (%04x:%04x) axis %c, game steering %.0f° per full scale, correlation %.3f"),
+                                r.joy, g_joyCaps.wMid, g_joyCaps.wPid, kAxisName[r.axis], fabs(r.scale) * 180.0 / M_PI,
                                 r.r);
                         }
                     }
@@ -1312,7 +1341,10 @@ static DWORD WINAPI OutputThread(void*) {
         if (g_joy >= 0 && g_joyScale != kScale) {  // wheel (re)found: is the learned k in this measure?
             if (kScale != 0 && est.valid && fabs(g_joyScale / kScale - 1.0) > 1e-3) {
                 est.rescale(kScale / g_joyScale);
-                Log(L"延迟补偿: 方向盘角度的换算和上次不同（手动/自动识别切换过？），学到的刚度换算为 %.2f/rad", est.k);
+                Log(TR(L"延迟补偿: 方向盘角度的换算和上次不同（手动/自动识别切换过？），学到的刚度换算为 %.2f/rad",
+                       L"Latency comp: the wheel angle scale differs from last time (switched between manual and auto?), "
+                       L"learned stiffness converted to %.2f/rad"),
+                    est.k);
             }
             kScale = g_joyScale;
         }
@@ -1328,7 +1360,7 @@ static DWORD WINAPI OutputThread(void*) {
                 g_joy = -1;
                 joyFail = 0;
                 det.reset();
-                Log(L"方向盘角度读取失败，重新识别");
+                Log(TR(L"方向盘角度读取失败，重新识别", L"Reading the wheel angle failed, finding the wheel again"));
             }
         }
 
@@ -1544,7 +1576,8 @@ static DWORD WINAPI InitThread(void*) {
             g_st = st;
         }
     }
-    Log(L"==== gt7ffb 已加载 (进程 %u)", GetCurrentProcessId());
+    g_english = LanguageIsEnglish(ReadLanguageSetting(g_cfgPath));  // LoadCfg sets it again
+    Log(TR(L"==== gt7ffb 已加载 (进程 %u)", L"==== gt7ffb loaded (process %u)"), GetCurrentProcessId());
     LoadCfg();
     g_workEv = CreateEventW(NULL, FALSE, FALSE, NULL);
     g_thWork = CreateThread(NULL, 0, WorkerThread, NULL, 0, NULL);
@@ -1560,21 +1593,24 @@ static DWORD WINAPI InitThread(void*) {
         if (!base) Sleep(500);
     }
     if (!base) {
-        SetMsg(L"没找到 libScePad.prx，未挂钩");
+        SetMsg(TR(L"没找到 libScePad.prx，未挂钩", L"libScePad.prx not found, nothing hooked"));
         return 0;
     }
     PadHaptics pad;
     const char* why = "";
     if (!PadFindHaptics(base, Readable, ExecutableMemory, &pad, &why)) {
-        SetMsg(L"libScePad.prx 里没找到 SDL 力反馈函数（%hs），未挂钩", why);
+        SetMsg(TR(L"libScePad.prx 里没找到 SDL 力反馈函数（%hs），未挂钩",
+                  L"SDL force-feedback functions not found in libScePad.prx (%hs), nothing hooked"),
+               why);
         return 0;
     }
-    Log(L"SDL 跳转表 %d 项，力反馈函数在 %d-%d 项，游戏代码调用 新建 %d 处 更新 %d 处", pad.tableSlots,
-        kSdlSlotHapticNew, kSdlSlotHapticNew + kHapticFuncs - 1, pad.calls[0], pad.calls[1]);
+    Log(TR(L"SDL 跳转表 %d 项，力反馈函数在 %d-%d 项，游戏代码调用 新建 %d 处 更新 %d 处",
+           L"SDL jump table: %d slots, haptic functions in slots %d-%d, called by the pad code: new effect %d times, update %d times"),
+        pad.tableSlots, kSdlSlotHapticNew, kSdlSlotHapticNew + kHapticFuncs - 1, pad.calls[0], pad.calls[1]);
     for (HookDef& h : g_hooks) h.entry = pad.slot[h.func];
     ApplyHooks();
     InterlockedExchange(&g_st->hooked, 1);
-    SetMsg(L"已挂钩 libScePad.prx @ %p", base);
+    SetMsg(TR(L"已挂钩 libScePad.prx @ %p", L"Hooked libScePad.prx @ %p"), base);
 
     if (CfgGet().telemetry) g_thTel = CreateThread(NULL, 0, TelemetryThread, NULL, 0, NULL);
     g_thOut = CreateThread(NULL, 0, OutputThread, NULL, 0, NULL);
@@ -1582,7 +1618,7 @@ static DWORD WINAPI InitThread(void*) {
     for (;;) {
         Sleep(500);
         int n = ApplyHooks();
-        if (n) Log(L"SDL 跳转表被重写，已重新挂钩 %d 项", n);
+        if (n) Log(TR(L"SDL 跳转表被重写，已重新挂钩 %d 项", L"SDL rewrote its jump table, re-hooked %d entries"), n);
     }
 }
 

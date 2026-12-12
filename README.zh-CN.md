@@ -67,7 +67,9 @@ flowchart TB
 5. 窗口显示“已注入”，上赛道后状态栏开始跳数字。
 6. 只有第一次需要：找一条有长直道的赛道开两三分钟，转几个弯。等状态栏从“识别方向盘中”“学习中”变成“补偿:开”。学到的值会保存，以后一开就生效。
 
-状态栏说明：
+窗口和日志的语言跟随 Windows 显示语言：中文 Windows 显示中文，其他显示英文。想固定的话，在 `gt7ffb.ini` 里设 `language = zh` 或 `language = en`。
+
+状态栏说明（中文界面）：
 
 | 状态栏 | 含义 |
 | --- | --- |
@@ -84,7 +86,7 @@ flowchart TB
 
 卸载：关掉游戏，删掉整个文件夹。
 
-更详细的中文说明在压缩包里的 [`使用说明.txt`](package/使用说明.txt)。
+更详细的说明在压缩包里：中文 [`使用说明.txt`](package/使用说明.txt)，英文 [`Manual.txt`](package/Manual.txt)。
 
 ## 方向盘驱动设置
 
@@ -103,10 +105,11 @@ flowchart TB
 
 ## 配置
 
-`gt7ffb.ini` 放在 `gt7ffb.dll` 旁边；想用别的文件，把环境变量 `GT7FFB_CONFIG` 设成它的完整路径。保存后 1 秒内生效，只有遥测端口和地址要重开游戏。文件里每个参数都有详细的中文注释。力的大小都以满量程（驱动里设的最大扭矩）为 1.0。
+`gt7ffb.ini` 放在 `gt7ffb.dll` 旁边；想用别的文件，把环境变量 `GT7FFB_CONFIG` 设成它的完整路径。保存后 1 秒内生效，只有遥测端口和地址要重开游戏。文件里每个参数都有详细的中英文注释。力的大小都以满量程（驱动里设的最大扭矩）为 1.0。
 
 | 参数 | 默认 | 作用 |
 | --- | --- | --- |
+| `language` | auto | 窗口和日志的语言：`auto`（跟随 Windows 显示语言）、`zh` 或 `en`。 |
 | `gain` | 1.0 | 总增益，1.0 = 和不用 gt7ffb 时一样大。 |
 | `interp_frames` | 1.0 | 插值延迟（游戏帧，1 帧约 16.7ms）。越大越顺，越小越跟手。0.5~1.5。 |
 | `smooth_hz` | 45 | 插值后的低通平滑（Hz），0 = 不平滑。30~60。 |
@@ -189,7 +192,7 @@ build.bat D:\path\gt7ffb  :: gt7ffb.dll 和 gt7ffb.exe 生成到别的文件夹
 | `testhost.exe [--prx <libScePad.prx>] [--seconds N]` | 不开游戏的端到端测试：映射真实的手柄模块，往跳转表里放假的 SDL 函数，加载 `..\gt7ffb.dll`，模拟模拟器 60Hz 的力和一个假的 GT7 遥测服务器，检查刷新率、效果和时序。游戏运行时不要跑，它会占用同一个遥测端口。 |
 | `replay.exe <rec.csv>` | 把录下来的驾驶数据用几组参数离线重放，比较延迟补偿和撞击限速的效果。 |
 
-`tools\make-release.ps1 -Version 1.3` 编译并打包发行压缩包（含 `package\` 里的文件、源码和 `SHA256SUMS.txt`）。
+`tools\make-release.ps1 -Version 1.4` 编译并打包发行压缩包（含 `package\` 里的文件、源码和 `SHA256SUMS.txt`）。
 
 ## 项目结构
 
@@ -204,7 +207,8 @@ build.bat D:\path\gt7ffb  :: gt7ffb.dll 和 gt7ffb.exe 生成到别的文件夹
 | [`src/wheeldetect.h`](src/wheeldetect.h) | 把每个摇杆轴和 GT7 的转向角做相关，找出方向盘轴。 |
 | [`src/gt7tel.h`](src/gt7tel.h)、[`src/salsa20.h`](src/salsa20.h) | GT7 “Simulator Interface” 遥测包格式和 Salsa20 解密。 |
 | [`src/selftest.cpp`](src/selftest.cpp)、[`src/testhost.cpp`](src/testhost.cpp)、[`src/replay.cpp`](src/replay.cpp) | 测试工具（见上）。 |
-| [`package/`](package/) | 和 exe 放在一起发布的文件：默认 `gt7ffb.ini` 和中文 `使用说明.txt`。 |
+| [`src/lang.h`](src/lang.h) | 窗口和日志的中英文切换（`language` 设置）。 |
+| [`package/`](package/) | 和 exe 放在一起发布的文件：默认 `gt7ffb.ini`（中英文注释）、中文 `使用说明.txt` 和英文 `Manual.txt`。 |
 | [`tools/make-release.ps1`](tools/make-release.ps1) | 打包发行压缩包。 |
 
 ## 许可证

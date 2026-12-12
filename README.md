@@ -23,7 +23,7 @@ No game or emulator file is changed. When gt7ffb.exe is not running, you get the
 | [RyGT](https://github.com/RyGT-Team/RyGT) release `rygt-2026-12-03` (commit `d4f4a79`) | SDL 2.33.0, jump table found at RVA `0x197800` | Checked offline: all hook points found. Not driven in the game yet; reports are welcome. |
 | TuberGT7 1.2.3 (built from RyGT commit `7dbe4e2`) | SDL 2.33.0, jump table found at RVA `0x19F8C0` | Used daily. Tested with GT7 1.71 and a Simucube 3. |
 
-gt7ffb does not rely on fixed offsets. RyGT's pad module `libScePad.prx` links SDL2 with SDL's dynamic API: every SDL call goes through one table of function pointers, and SDL2 only ever appends to that table. So `SDL_HapticNewEffect` … `SDL_HapticDestroyEffect` are always slots 137–141, in every SDL2 build. At start-up gt7ffb finds the table in memory and checks that the pad code really calls those functions. Only then does it hook them (see [`src/padscan.h`](src/padscan.h)). If the check fails, gt7ffb shows *"libScePad.prx 里没找到 SDL 力反馈函数"* ("SDL force-feedback functions not found"). It then hooks nothing, and the game runs as usual.
+gt7ffb does not rely on fixed offsets. RyGT's pad module `libScePad.prx` links SDL2 with SDL's dynamic API: every SDL call goes through one table of function pointers, and SDL2 only ever appends to that table. So `SDL_HapticNewEffect` … `SDL_HapticDestroyEffect` are always slots 137–141, in every SDL2 build. At start-up gt7ffb finds the table in memory and checks that the pad code really calls those functions. Only then does it hook them (see [`src/padscan.h`](src/padscan.h)). If the check fails, gt7ffb shows *"SDL force-feedback functions not found in libScePad.prx"*. It then hooks nothing, and the game runs as usual.
 
 To check whether another build is supported without starting it, run `testhost.exe --scan path\to\libScePad.prx` (see [Building](#building-from-source)). The file is mapped as non-executable data: nothing in it runs.
 
@@ -64,23 +64,25 @@ The emulator still creates its force effect as usual. gt7ffb catches each force 
    - Why: the emulator computes damping and detail at the game's frame rate, so they arrive late and mixed into the force. That makes the wheel feel sticky and sway. Turn them off and let the wheel driver do the damping in real time.
 3. Close other programs that use GT7 telemetry (port 33740).
 4. Start `gt7ffb.exe`, then start the game from the launcher. Starting gt7ffb.exe while the game is already running also works.
-5. The window shows "已注入" (injected), and the status line starts updating once you are on track.
-6. First run only: drive 2–3 minutes on a track with a long straight and take a few corners. Wait until the status changes from "识别方向盘中" (finding the wheel) and "学习中" (learning) to "补偿:开" (compensation on). The learned values are saved, so later sessions start compensated.
+5. The window shows "Injected.", and the status line starts updating once you are on track.
+6. First run only: drive 2–3 minutes on a track with a long straight and take a few corners. Wait until the status changes from "comp: finding the wheel" and "comp: learning" to "comp: on". The learned values are saved, so later sessions start compensated.
 
-The status window and the log are in Chinese. The parts you need:
+The status window and the log follow the Windows display language: Chinese on a Chinese Windows, English otherwise. To choose, set `language = en` or `language = zh` in `gt7ffb.ini`.
 
 | Status text | Meaning |
 | --- | --- |
-| `输入 xxHz` | Rate of force updates from the game. 20–130 while driving is normal. |
-| `输出 xxxHz` | Rate gt7ffb sends to the wheel, about 500. |
-| `力 a→b` | Game force → output force, in % of full scale. |
-| `限幅` | Share of time above full scale. If it stays above 2 %, lower the torque in the wheel driver. |
-| `遥测 B 60Hz` / `无数据` | Telemetry received / none (port busy, or not on track yet). |
-| `补偿:识别方向盘中` | Finding which axis is the wheel. Drive and turn a few corners. |
-| `补偿:学习中` | Learning the latency. The first time takes 1–2 minutes of driving. |
-| `补偿:开 延迟xxms` | Compensation active. xx is the learned latency (40–90 ms is normal). |
+| `in xxHz` | Rate of force updates from the game. 20–130 while driving is normal. |
+| `out xxxHz` | Rate gt7ffb sends to the wheel, about 500. |
+| `force a%→b%` | Game force → output force, in % of full scale. |
+| `clip` | Share of time above full scale. If it stays above 2 %, lower the torque in the wheel driver. |
+| `tel B 60Hz` / `tel: no data` | Telemetry received / none (port busy, or not on track yet). |
+| `comp: finding the wheel` | Finding which axis is the wheel. Drive and turn a few corners. |
+| `comp: learning` | Learning the latency. The first time takes 1–2 minutes of driving. |
+| `comp: on lag xxms` | Compensation active. xx is the learned latency (40–90 ms is normal). |
 
 Keys in the gt7ffb window: **B** rebuilt/original, **L** latency compensation on/off, **R** reload `gt7ffb.ini` (saving the file also reloads it), **Q** close the window. The plugin keeps working in the game until the game exits.
+
+The zip also contains a full manual in English (`Manual.txt`) and Chinese (`使用说明.txt`).
 
 To remove gt7ffb, close the game and delete the folder.
 
@@ -101,10 +103,11 @@ The author's Simucube 3 (Simucube Tuner): max torque 12.8 Nm, rotation 720°, de
 
 ## Configuration
 
-`gt7ffb.ini` sits next to `gt7ffb.dll`. To use a different file, set the environment variable `GT7FFB_CONFIG` to its full path. Saved changes take effect within a second; the telemetry ports and hosts need a game restart. The comments in the file are in Chinese. All forces are fractions of full scale, which is the max torque set in the wheel driver.
+`gt7ffb.ini` sits next to `gt7ffb.dll`. To use a different file, set the environment variable `GT7FFB_CONFIG` to its full path. Saved changes take effect within a second; the telemetry ports and hosts need a game restart. Every setting is explained in the file, in Chinese and English. All forces are fractions of full scale, which is the max torque set in the wheel driver.
 
 | Key | Default | What it does |
 | --- | --- | --- |
+| `language` | auto | Language of the status window and the log: `auto` (Windows display language), `en` or `zh`. |
 | `gain` | 1.0 | Overall gain. 1.0 = same as without gt7ffb. |
 | `interp_frames` | 1.0 | Interpolation delay in game frames (~16.7 ms each). Higher is smoother, lower is more direct. 0.5–1.5. |
 | `smooth_hz` | 45 | Low-pass after interpolation, Hz. 0 = off. 30–60. |
@@ -161,9 +164,9 @@ Learned values are kept in `logs\latcomp_state.txt`. Delete it after changing wh
   env=1|SDL_JOYSTICK_WHEEL_DEVICES=0x16d0/0x0d66
   ```
 
-- **`输入` stays at 0 Hz and the force feels original.** The emulator doesn't send its force through SDL (for example `RYGT_FFB_DINPUT=1` in TuberGT7). Remove that setting.
-- **"libScePad.prx 里没找到 SDL 力反馈函数".** This emulator build's pad module is not like RyGT's. Nothing is hooked. Please open an issue with the emulator name and version, and the output of `testhost.exe --scan`.
-- **"遥测端口被占用" (telemetry port busy).** Another program holds port 33740. gt7ffb retries every 10 s.
+- **`in` stays at 0 Hz and the force feels original.** The emulator doesn't send its force through SDL (for example `RYGT_FFB_DINPUT=1` in TuberGT7). Remove that setting.
+- **"SDL force-feedback functions not found in libScePad.prx".** This emulator build's pad module is not like RyGT's. Nothing is hooked. Please open an issue with the emulator name and version, and the output of `testhost.exe --scan`.
+- **"Telemetry port 33740 is in use".** Another program holds the port. gt7ffb retries every 10 s.
 - **Injection fails with error 5.** The game runs as administrator, so run gt7ffb.exe as administrator too.
 - **Antivirus warning.** gt7ffb loads its DLL into the game with a remote thread, which antivirus programs often block. Build it yourself from this source if you prefer.
 - **Force direction reversed.** Switch force feedback inversion in the launcher's wheel settings (`FfbInvert` in `ryty-wheel.ini`).
@@ -187,7 +190,7 @@ Test tools, written to `build\`:
 | `testhost.exe [--prx <libScePad.prx>] [--seconds N]` | Offline end-to-end test without the game. It maps the real pad module and puts fake SDL functions into its jump table. Then it loads `..\gt7ffb.dll`, plays the emulator's 60 Hz force and a fake GT7 telemetry server, and checks rate, effects and timing. Don't run it while the game is running: it uses the same telemetry port. |
 | `replay.exe <rec.csv>` | Replays a recorded drive through latency compensation and the impact limiter with several settings. |
 
-`tools\make-release.ps1 -Version 1.3` builds and packs the release zip with the files from `package\`, the source and `SHA256SUMS.txt`.
+`tools\make-release.ps1 -Version 1.4` builds and packs the release zip with the files from `package\`, the source and `SHA256SUMS.txt`.
 
 ## Project layout
 
@@ -202,7 +205,8 @@ Test tools, written to `build\`:
 | [`src/wheeldetect.h`](src/wheeldetect.h) | Finds the steering axis by correlating every joystick axis with GT7's steering angle. |
 | [`src/gt7tel.h`](src/gt7tel.h), [`src/salsa20.h`](src/salsa20.h) | GT7 "Simulator Interface" telemetry packet and its Salsa20 decryption. |
 | [`src/selftest.cpp`](src/selftest.cpp), [`src/testhost.cpp`](src/testhost.cpp), [`src/replay.cpp`](src/replay.cpp) | Test tools (see above). |
-| [`package/`](package/) | Files shipped next to the exe: default `gt7ffb.ini` and the Chinese manual `使用说明.txt`. |
+| [`src/lang.h`](src/lang.h) | English / Chinese texts of the status window and the log (`language` setting). |
+| [`package/`](package/) | Files shipped next to the exe: default `gt7ffb.ini` (comments in Chinese and English), the English manual `Manual.txt` and the Chinese manual `使用说明.txt`. |
 | [`tools/make-release.ps1`](tools/make-release.ps1) | Builds the release zip. |
 
 ## License

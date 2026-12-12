@@ -1,7 +1,7 @@
 # Builds gt7ffb and packs dist\GT7FFB-v<Version>.zip with
 #   gt7ffb.exe, gt7ffb.dll, the files in package\, the source (source\build.bat, source\src\) and SHA256SUMS.txt.
 # The version in package\gt7ffb.ini and in the manual's title must already say v<Version>.
-#   powershell -ExecutionPolicy Bypass -File tools\make-release.ps1 -Version 1.3
+#   powershell -ExecutionPolicy Bypass -File tools\make-release.ps1 -Version 1.4
 param([Parameter(Mandatory = $true)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -14,9 +14,10 @@ if ((Test-Path $stage) -or (Test-Path $zip)) { throw "$stage(.zip) already exist
 # the version must be the same everywhere
 $ini = [IO.File]::ReadAllText((Join-Path $root 'package\gt7ffb.ini'))
 if (-not $ini.Contains("(gt7ffb v$Version)")) { throw "package\gt7ffb.ini does not say gt7ffb v$Version" }
-$manual = Get-ChildItem (Join-Path $root 'package') -Filter '*.txt' | Select-Object -First 1
-$title = [IO.File]::ReadAllLines($manual.FullName)[0]
-if (-not $title.Contains("gt7ffb v$Version")) { throw "$($manual.Name) does not say gt7ffb v$Version" }
+foreach ($manual in Get-ChildItem (Join-Path $root 'package') -Filter '*.txt') {
+    $title = [IO.File]::ReadAllLines($manual.FullName)[0]
+    if (-not $title.Contains("gt7ffb v$Version")) { throw "$($manual.Name) does not say gt7ffb v$Version" }
+}
 
 New-Item -ItemType Directory -Force $stage | Out-Null
 & (Join-Path $root 'build.bat') $stage
